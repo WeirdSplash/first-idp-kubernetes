@@ -1,10 +1,8 @@
-name: CI — Build & Push
+name: ci
 
-# ──────────────────────────────────────────────────────────────────
-# Golden Path — generado por Backstage IDP
-# Flujo: Test → Build imagen → Push a registry → Actualizar manifiestos
-# ArgoCD detecta el cambio y deploya a Kubernetes automáticamente.
-# ──────────────────────────────────────────────────────────────────
+# Generado por el golden path de Backstage.
+# test -> build y push a ECR (OIDC, sin access keys) -> actualizar el tag en el repo GitOps.
+# Argo CD detecta ese commit y despliega.
 
 on:
   push:
@@ -12,74 +10,81 @@ on:
   pull_request:
     branches: [main]
 
-env:
-  IMAGE_NAME: ${{ values.nombre }}
+permissions:
+  contents: read
 
+# Estos valores los rellena Backstage al crear el repo.
+env:
+  SERVICE: ${{ values.name }}
+  ENVIRONMENT: ${{ values.environment }}
+  AWS_REGION: ${{ values.awsRegion }}
+  ECR_REGISTRY: ${{ values.awsAccountId }}.dkr.ecr.${{ values.awsRegion }}.amazonaws.com
+  GITOPS_REPO: ${{ values.org }}/gitops-manifests
+
+# A partir de aquí, las expresiones de GitHub Actions usan la misma sintaxis
+# que Backstage: el bloque raw evita que el Scaffolder intente interpretarlas.
+{% raw %}
 jobs:
   test:
-    name: Tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
         with:
-          python-version: '3.11'
-          cache: 'pip'
-      - run: pip install -r requirements.txt pytest httpx
-      - run: pytest tests/ -v --tb=short
+          python-version: '3.12'
+          cache: pip
+      - run: pip install -r requirements-dev.txt
+      - run: pytest -v
 
-  build-and-push:
-    name: Build & Push imagen
-    runs-on: ubuntu-latest
+  build:
     needs: test
-    if: github.ref == 'refs/heads/main'
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
     permissions:
       id-token: write
       contents: read
     steps:
       - uses: actions/checkout@v4
-
-      # Opción A — AWS ECR (producción en EKS)
-      - name: Configurar credenciales AWS via OIDC
-        uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
-          role-to-assume: arn:aws:iam::${{ secrets.AWS_ACCOUNT_ID }}:role/github-actions-ecr-push
-          aws-region: us-east-1
-
-      - name: Login a Amazon ECR
-        id: login-ecr
-        uses: aws-actions/amazon-ecr-login@v2
-
-      - name: Build y Push a ECR
-        uses: docker/build-push-action@v5
-        with:
-          context: .
-          push: true
-          tags: |
-            ${{ steps.login-ecr.outputs.registry }}/${{ env.IMAGE_NAME }}:${{ github.sha }}
-            ${{ steps.login-ecr.outputs.registry }}/${{ env.IMAGE_NAME }}:latest
-          cache-from: type=gha
-          cache-to: type=gha,mode=max
+          role-to-assume: ${{ vars.AWS_ECR_PUSH_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - uses: aws-actions/amazon-ecr-login@v2
+      - name: Build y push
+        run: |
+          IMAGE="$ECR_REGISTRY/$SERVICE:$GITHUB_SHA"
+          docker build -t "$IMAGE" .
+          docker push "$IMAGE"
 
   update-manifests:
-    name: Actualizar manifiestos (GitOps)
+    needs: build
     runs-on: ubuntu-latest
-    needs: build-and-push
-    if: github.ref == 'refs/heads/main'
     steps:
+      # El GITHUB_TOKEN por defecto no puede escribir en otro repo:
+      # usamos un token de corta duración de una GitHub App.
+      - id: app-token
+        uses: actions/create-github-app-token@v2
+        with:
+          app-id: ${{ vars.GITOPS_APP_ID }}
+          private-key: ${{ secrets.GITOPS_APP_PRIVATE_KEY }}
+          owner: ${{ github.repository_owner }}
+          repositories: gitops-manifests
       - uses: actions/checkout@v4
         with:
-          repository: WeirdSplash/k8s-manifests
-          token: ${{ secrets.GITHUB_TOKEN }}
-          path: manifests
-      - name: Actualizar tag en manifiestos
+          repository: ${{ env.GITOPS_REPO }}
+          token: ${{ steps.app-token.outputs.token }}
+      - name: Actualizar el tag de la imagen
         run: |
-          cd manifests
-          sed -i "s|image: .*${{ env.IMAGE_NAME }}:.*|image: ${{ env.IMAGE_NAME }}:${{ github.sha }}|g" \
-            apps/${{ env.IMAGE_NAME }}/deployment.yaml
-          git config user.name "GitHub Actions"
-          git config user.email "actions@github.com"
-          git add .
-          git commit -m "chore: update ${{ env.IMAGE_NAME }} to ${{ github.sha }}"
-          git push
-          # ArgoCD detecta este push y deploya automáticamente 🚀
+          command -v kustomize >/dev/null || {
+            curl -sSfL https://raw.githubusercontent.com/kubernetes-sigs/kustomize/master/hack/install_kustomize.sh | bash
+            sudo mv kustomize /usr/local/bin/
+          }
+          cd "apps/$SERVICE/$ENVIRONMENT"
+          kustomize edit set image "app-image=$ECR_REGISTRY/$SERVICE:$GITHUB_SHA"
+      - name: Commit y push
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -am "deploy($SERVICE): $ENVIRONMENT -> ${GITHUB_SHA::7}"
+          git pull --rebase && git push
+{% endraw %}

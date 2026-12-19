@@ -1,19 +1,21 @@
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: mi-microservicio
+  name: mi-servicio-staging
   namespace: argocd
+  labels:
+    backstage.io/owner: group_default_equipo-pagos
 spec:
   project: default
   source:
-    # Este repo es generado automáticamente por el Software Template de Backstage
-    repoURL: https://github.com/WeirdSplash/mi-microservicio
+    repoURL: https://github.com/mi-org/gitops-manifests
     targetRevision: main
-    path: k8s
+    path: apps/mi-servicio/staging
   destination:
     server: https://kubernetes.default.svc
-    namespace: mi-microservicio
+    namespace: mi-servicio-staging
   syncPolicy:
+    # staging: se sincroniza solo con cada commit
     automated:
       prune: true
       selfHeal: true

@@ -1,77 +1,112 @@
 apiVersion: scaffolder.backstage.io/v1beta3
 kind: Template
 metadata:
-  name: nuevo-microservicio-fastapi
-  title: Nuevo Microservicio FastAPI
+  name: fastapi-service
+  title: Nuevo microservicio FastAPI
   description: |
-    Golden Path para crear un microservicio FastAPI listo para producción.
-    Crea el repo, configura CI/CD con GitHub Actions, y registra el
-    servicio en el catálogo automáticamente.
+    Golden path: crea el repo de la app (código, Dockerfile, CI y docs),
+    abre un PR en el repo GitOps con los manifiestos y la Application de
+    Argo CD, y registra el servicio en el catálogo.
   tags: [fastapi, python, kubernetes, golden-path]
 spec:
-  owner: equipo-plataforma
+  owner: group:equipo-plataforma
   type: service
+
   parameters:
-    - title: Información del servicio
-      required: [nombre, descripcion, owner]
+    - title: Datos del servicio
+      required: [name, owner, environment]
       properties:
-        nombre:
+        name:
           title: Nombre del servicio
           type: string
-          description: En kebab-case (ej. servicio-notificaciones)
-          pattern: '^[a-z][a-z0-9-]*$'
-        descripcion:
-          title: Descripción
-          type: string
+          description: En kebab-case, por ejemplo servicio-notificaciones
+          pattern: '^[a-z][a-z0-9-]{2,40}$'
+          ui:autofocus: true
         owner:
           title: Equipo dueño
           type: string
           ui:field: OwnerPicker
           ui:options:
-            allowedKinds: [Group]
-        puerto:
-          title: Puerto de la aplicación
-          type: integer
-          default: 8000
-    - title: Repositorio GitHub
-      required: [repoUrl]
-      properties:
-        repoUrl:
-          title: Ubicación del repositorio
+            catalogFilter:
+              kind: Group
+        environment:
+          title: Ambiente destino
           type: string
-          ui:field: RepoUrlPicker
-          ui:options:
-            allowedHosts: [github.com]
+          enum: [staging, production]
+          default: staging
+        description:
+          title: Descripción (opcional)
+          type: string
+          default: Microservicio creado desde el golden path
+
   steps:
-    - id: fetch-template
-      name: Generar código base
+    # 1. Código de la app a partir del skeleton.
+    #    Cambia org, awsAccountId y awsRegion por los de tu organización.
+    - id: fetch
+      name: Generar el esqueleto
       action: fetch:template
       input:
         url: ./skeleton
         values:
-          nombre: ${{ parameters.nombre }}
-          descripcion: ${{ parameters.descripcion }}
+          name: ${{ parameters.name }}
+          description: ${{ parameters.description }}
           owner: ${{ parameters.owner }}
-          puerto: ${{ parameters.puerto }}
-    - id: crear-repo
-      name: Crear repositorio en GitHub
+          environment: ${{ parameters.environment }}
+          port: 8000
+          org: mi-org
+          awsAccountId: '123456789012'
+          awsRegion: us-east-1
+
+    - id: publish
+      name: Crear el repositorio
       action: publish:github
       input:
-        allowedHosts: [github.com]
-        description: ${{ parameters.descripcion }}
-        repoUrl: ${{ parameters.repoUrl }}
+        repoUrl: github.com?owner=mi-org&repo=${{ parameters.name }}
+        description: ${{ parameters.description }}
         defaultBranch: main
-        topics: [fastapi, python, kubernetes, microservicio]
-    - id: registrar-catalogo
+        repoVisibility: private
+
+    # 2. Manifiestos en el repo GitOps, vía pull request (nadie escribe
+    #    directo en main del repo que Argo CD vigila).
+    - id: gitops
+      name: Generar los manifiestos
+      action: fetch:template
+      input:
+        url: ./gitops
+        targetPath: ./gitops
+        values:
+          name: ${{ parameters.name }}
+          owner: ${{ parameters.owner }}
+          environment: ${{ parameters.environment }}
+          port: 8000
+          org: mi-org
+          awsAccountId: '123456789012'
+          awsRegion: us-east-1
+
+    - id: gitopsPr
+      name: Abrir PR en el repo GitOps
+      action: publish:github:pull-request
+      input:
+        repoUrl: github.com?owner=mi-org&repo=gitops-manifests
+        branchName: add-${{ parameters.name }}-${{ parameters.environment }}
+        title: 'feat: ${{ parameters.name }} en ${{ parameters.environment }}'
+        description: Generado por el template fastapi-service de Backstage.
+        sourcePath: ./gitops
+
+    # 3. Alta en el catálogo.
+    - id: register
       name: Registrar en el catálogo
       action: catalog:register
       input:
-        repoContentsUrl: ${{ steps['crear-repo'].output.repoContentsUrl }}
+        repoContentsUrl: ${{ steps.publish.output.repoContentsUrl }}
         catalogInfoPath: /catalog-info.yaml
+
   output:
     links:
-      - title: Repositorio GitHub
-        url: ${{ steps['crear-repo'].output.remoteUrl }}
+      - title: Repositorio
+        url: ${{ steps.publish.output.remoteUrl }}
+      - title: PR de GitOps
+        url: ${{ steps.gitopsPr.output.remoteUrl }}
       - title: Ver en el catálogo
         icon: catalog
-        entityRef: ${{ steps['registrar-catalogo'].output.entityRef }}
+        entityRef: ${{ steps.register.output.entityRef }}

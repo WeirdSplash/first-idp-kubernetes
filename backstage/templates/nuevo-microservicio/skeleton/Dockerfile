@@ -1,16 +1,15 @@
-FROM python:3.11-slim
+FROM python:3.12-slim
 
 WORKDIR /app
 
 COPY requirements.txt .
 RUN pip install --no-cache-dir -r requirements.txt
 
-COPY . .
+COPY main.py .
 
-EXPOSE ${{ values.puerto }}
+# Usuario no-root (buena práctica en Kubernetes)
+RUN useradd --create-home --uid 10001 appuser
+USER 10001
 
-# Usuario no-root (best practice en Kubernetes)
-RUN adduser --disabled-password --gecos '' appuser
-USER appuser
-
-CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "${{ values.puerto }}"]
+EXPOSE ${{ values.port }}
+CMD ["uvicorn", "main:app", "--host", "0.0.0.0", "--port", "${{ values.port }}"]

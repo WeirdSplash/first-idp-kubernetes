@@ -1,42 +1,58 @@
-name: Validar manifiestos
+name: validate
 
 on:
   push:
     branches: [main]
   pull_request:
 
+permissions:
+  contents: read
+
 jobs:
-  validate:
+  yaml:
+    name: YAML y Kustomize
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
 
-      - name: Validar YAML del catálogo de Backstage
+      - name: Parsear YAML (sin los archivos con plantillas de Backstage)
         run: |
           pip install pyyaml
-          python -c "
-          import yaml, glob, sys
-          errors = []
-          for f in glob.glob('catalog/**/*.yaml', recursive=True):
+          python - <<'EOF'
+          import glob, sys, yaml
+          files = [f for f in glob.glob('**/*.y*ml', recursive=True)
+                   if 'templates/nuevo-microservicio/skeleton' not in f
+                   and 'templates/nuevo-microservicio/gitops' not in f]
+          errors = 0
+          for f in sorted(files):
               try:
-                  yaml.safe_load(open(f))
-                  print(f'✅ {f}')
+                  list(yaml.safe_load_all(open(f)))
+                  print(f'ok   {f}')
               except Exception as e:
-                  errors.append(f'❌ {f}: {e}')
-          if errors:
-              print('\n'.join(errors))
-              sys.exit(1)
-          "
+                  errors += 1
+                  print(f'FAIL {f}: {e}')
+          sys.exit(1 if errors else 0)
+          EOF
 
-      - name: Validar YAML de ArgoCD
+      - name: kustomize build del repo GitOps de ejemplo
         run: |
-          python -c "
-          import yaml, glob, sys
-          for f in glob.glob('argocd/**/*.yaml', recursive=True):
-              try:
-                  yaml.safe_load(open(f))
-                  print(f'✅ {f}')
-              except Exception as e:
-                  print(f'❌ {f}: {e}')
-                  sys.exit(1)
-          "
+          for dir in gitops-manifests/apps/*/*/; do
+            [ -f "$dir/kustomization.yaml" ] || continue
+            echo "::group::$dir"
+            kubectl kustomize "$dir"
+            echo "::endgroup::"
+          done
+
+  terraform:
+    name: Terraform
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: hashicorp/setup-terraform@v3
+      - run: terraform fmt -check -recursive terraform
+      - name: terraform validate
+        run: |
+          for dir in terraform/bootstrap terraform/services; do
+            terraform -chdir=$dir init -backend=false -input=false
+            terraform -chdir=$dir validate
+          done

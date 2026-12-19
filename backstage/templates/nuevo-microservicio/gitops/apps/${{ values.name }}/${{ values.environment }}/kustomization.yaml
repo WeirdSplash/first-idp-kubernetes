@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+namespace: ${{ values.name }}-${{ values.environment }}
+resources:
+  - ../base
+  - serviceaccount.yaml
+images:
+  # El pipeline de CI actualiza newTag con cada push a main.
+  - name: app-image
+    newName: ${{ values.awsAccountId }}.dkr.ecr.${{ values.awsRegion }}.amazonaws.com/${{ values.name }}
+    newTag: initial

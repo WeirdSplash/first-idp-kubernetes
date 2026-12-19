@@ -1,10 +1,11 @@
 apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
-  name: ${{ values.nombre }}
-  description: ${{ values.descripcion }}
+  name: ${{ values.name }}
+  description: ${{ values.description | dump }}
   annotations:
-    github.com/project-slug: ${{ values.repoUrl | parseRepoUrl | pick('owner') }}/${{ values.nombre }}
+    github.com/project-slug: ${{ values.org }}/${{ values.name }}
+    argocd/app-name: ${{ values.name }}-${{ values.environment }}
     backstage.io/techdocs-ref: dir:.
   tags: [fastapi, python, kubernetes]
 spec:

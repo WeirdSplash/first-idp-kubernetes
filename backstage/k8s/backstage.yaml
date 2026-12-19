@@ -1,3 +1,13 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: backstage
+  namespace: backstage
+  annotations:
+    # IRSA: Backstage asume este rol sin access keys (por ejemplo, para leer
+    # recursos de AWS desde plugins). Créalo con permisos mínimos.
+    eks.amazonaws.com/role-arn: arn:aws:iam::<cuenta>:role/backstage
+---
 apiVersion: apps/v1
 kind: Deployment
 metadata:
@@ -7,18 +17,20 @@ spec:
   replicas: 1
   selector:
     matchLabels:
-      app: backstage
+      app.kubernetes.io/name: backstage
   template:
     metadata:
       labels:
-        app: backstage
+        app.kubernetes.io/name: backstage
     spec:
       serviceAccountName: backstage
       containers:
         - name: backstage
-          image: backstage/backstage:latest
+          # La imagen que construyes con backstage/Dockerfile y subes a ECR
+          image: <cuenta>.dkr.ecr.<region>.amazonaws.com/idp-backstage:<tag>
           ports:
-            - containerPort: 7007
+            - name: http
+              containerPort: 7007
           env:
             - name: GITHUB_TOKEN
               valueFrom:
@@ -27,6 +39,8 @@ spec:
                   key: github-token
             - name: POSTGRES_HOST
               value: backstage-postgres.backstage.svc.cluster.local
+            - name: POSTGRES_PORT
+              value: '5432'
             - name: POSTGRES_USER
               valueFrom:
                 secretKeyRef:
@@ -43,30 +57,24 @@ spec:
               subPath: app-config.yaml
           readinessProbe:
             httpGet:
-              path: /healthcheck
-              port: 7007
+              path: /.backstage/health/v1/readiness
+              port: http
             initialDelaySeconds: 30
-            periodSeconds: 10
+          livenessProbe:
+            httpGet:
+              path: /.backstage/health/v1/liveness
+              port: http
+            initialDelaySeconds: 60
           resources:
             requests:
               cpu: 250m
               memory: 512Mi
             limits:
-              cpu: 1000m
               memory: 1Gi
       volumes:
         - name: app-config
           configMap:
             name: backstage-config
----
-apiVersion: v1
-kind: ServiceAccount
-metadata:
-  name: backstage
-  namespace: backstage
-  annotations:
-    # IRSA — en EKS, el pod asume este role sin access keys
-    eks.amazonaws.com/role-arn: arn:aws:iam::<cuenta>:role/backstage-eks-role
 ---
 apiVersion: v1
 kind: Service
@@ -75,7 +83,8 @@ metadata:
   namespace: backstage
 spec:
   selector:
-    app: backstage
+    app.kubernetes.io/name: backstage
   ports:
-    - port: 80
-      targetPort: 7007
+    - name: http
+      port: 80
+      targetPort: http

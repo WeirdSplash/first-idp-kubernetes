@@ -1,209 +1,149 @@
-# 🚀 De Kubernetes a Platform Engineering: construyendo tu primer Internal Developer Portal en AWS
+# De Kubernetes a Platform Engineering: tu primer Internal Developer Portal en AWS
 
-> **Charla:** De Kubernetes a Platform Engineering: construyendo tu primer Internal Developer Portal en AWS
-> **Evento:** AWS Community Day Perú 2026
-> **Fecha:** 4 de octubre de 2026
-> **Speaker:** [Joice Chávez](https://www.linkedin.com/in/joicechavez/) · Senior DevOps Engineer @ NTT Data · AWS Community Builder
+Material de referencia de la charla preparada para **AWS Community Day Perú 2026**
+y del post en dev.to *(enlace cuando se publique)*.
 
----
+**Autora:** [Joice Chávez](https://www.linkedin.com/in/jkcv/) · DevOps Engineer · AWS Community Builder
 
-## 🎯 ¿Qué es esto?
-
-Este repositorio acompaña la charla y contiene los archivos de referencia para construir un **Internal Developer Portal (IDP)** usando [Backstage](https://backstage.io) sobre AWS, con la stack completa mencionada en la presentación.
-
-La idea central: dejar de que los desarrolladores sean "mini-ops" y construir una plataforma interna que encapsule la complejidad de la infraestructura — para que puedan llegar a producción en minutos, sin tickets, sin esperar al equipo de plataforma.
+> **Estado:** demo de referencia. Todo lo que dice `mi-org`, `123456789012` o
+> `us-east-1` es un valor de ejemplo que tienes que cambiar por los tuyos.
 
 ---
 
-## 🧩 Platform vs Portal — aclaración importante
+## Qué es esto
 
-En esta charla usamos las siglas **IDP** para referirnos a **Internal Developer Portal** — la interfaz central desde donde los desarrolladores consumen la plataforma.
+Un **Internal Developer Portal (IDP)** con [Backstage](https://backstage.io) sobre AWS,
+con un golden path completo: el desarrollador llena un formulario de tres campos y
+obtiene un repo con código, pipeline, documentación y su primer deploy en EKS,
+sin abrir un ticket.
 
-> **Analogía:** la plataforma es el aeropuerto entero. El portal es la terminal de pasajeros.
+> En este repo, IDP significa **Internal Developer Portal**: la interfaz desde la que
+> los desarrolladores consumen la plataforma. La plataforma es el aeropuerto entero;
+> el portal es la terminal de pasajeros.
 
----
+## Stack
 
-## 🏗️ Stack técnica
-
-| Herramienta | Rol en la plataforma |
+| Herramienta | Rol |
 |---|---|
-| **Backstage** | Portal del desarrollador — lo que ven y tocan |
-| **Amazon EKS** | Compute — donde corre todo |
-| **Amazon ECR** | Registro de imágenes Docker |
-| **GitHub Actions** | Motor de CI — tests, build, push a ECR |
-| **Argo CD** | Motor de CD — GitOps, deploya a EKS automáticamente |
-| **Terraform** | Infraestructura como código |
-| **AWS Secrets Manager** | Gestión de secretos |
-| **IAM Roles for Service Accounts (IRSA)** | Permisos granulares sin access keys hardcodeadas |
+| **Backstage** | Portal del desarrollador: catálogo, templates (Scaffolder) y TechDocs |
+| **Amazon EKS** | Donde corren Backstage y los servicios |
+| **GitHub Actions** | CI: tests, build y push a ECR por OIDC, actualización del tag en GitOps |
+| **Amazon ECR** | Registro de imágenes |
+| **Argo CD** | CD con GitOps (app-of-apps) |
+| **Terraform** | ECR, Secrets Manager y roles IRSA con permisos mínimos |
+| **AWS Secrets Manager + IRSA** | Cada pod lee solo sus propios secretos, sin access keys |
 
----
+## El flujo
 
-## 📁 Estructura del repositorio
+```
+ Desarrollador
+      │  elige el template y llena 3 campos (nombre, equipo, ambiente)
+      ▼
+ ┌────────────┐  1. crea el repo de la app           ┌───────────────────┐
+ │ Backstage  │ ───────────────────────────────────▶ │ GitHub: repo app  │
+ │ Scaffolder │  2. abre PR con manifiestos + App    ├───────────────────┤
+ │            │ ───────────────────────────────────▶ │ GitHub: gitops-   │
+ │            │  3. registra en el catálogo          │ manifests         │
+ └────────────┘                                      └─────────┬─────────┘
+                                                               │
+ push a main en el repo de la app                              │
+      ▼                                                        │
+ ┌──────────────────┐  actualiza newTag (kustomize)            │
+ │  GitHub Actions  │ ─────────────────────────────────────────┤
+ │ test, build, ECR │                                          │
+ └──────────────────┘                                          ▼
+                                    ┌─────────────┐  sync  ┌──────────┐
+                                    │ Amazon EKS  │ ◀───── │ Argo CD  │
+                                    └─────────────┘        └──────────┘
+```
 
-\`\`\`
+## Estructura
+
+```
 first-idp-kubernetes/
-│
 ├── backstage/
-│   ├── app-config.yaml              # Configuración de Backstage
-│   ├── docker-compose.yml           # Levantar Backstage localmente
-│   ├── k8s-deployment.yaml          # Backstage en EKS con IRSA
-│   ├── .env.example                 # Variables de entorno necesarias
-│   └── templates/
-│       └── nuevo-microservicio/     # Software Template (Golden Path)
-│           ├── template.yaml        # Definición del template
-│           └── skeleton/            # Código generado automáticamente
-│               ├── main.py          # FastAPI app base
-│               ├── Dockerfile       # Lista para EKS
-│               ├── requirements.txt
-│               ├── catalog-info.yaml
-│               └── .github/workflows/ci.yaml  # Pipeline CI/CD completo
-│
-├── catalog/
-│   ├── all-components.yaml          # Location — punto de entrada del catálogo
-│   ├── servicio-pagos.yaml          # Ejemplo de componente en producción
-│   └── servicio-usuarios.yaml       # Ejemplo de componente en producción
-│
-├── argocd/
-│   ├── backstage-app.yaml           # App de Argo CD para Backstage
-│   └── ejemplo-microservicio-app.yaml
-│
-├── kind/
-│   └── cluster-config.yaml         # Clúster local para pruebas
-│
-└── .github/workflows/
-    └── validate.yaml               # Validación de YAMLs del repo
-\`\`\`
+│   ├── Dockerfile                  # genera y compila Backstage dentro de Docker
+│   ├── docker-compose.yml          # Backstage + PostgreSQL en local
+│   ├── app-config.yaml             # configuración del portal
+│   ├── k8s/backstage.yaml          # Backstage en EKS (ServiceAccount con IRSA)
+│   └── templates/nuevo-microservicio/
+│       ├── template.yaml           # el golden path
+│       ├── skeleton/               # repo de la app: FastAPI, Dockerfile, CI, tests, docs
+│       └── gitops/                 # lo que llega por PR al repo GitOps
+├── catalog/                        # equipos, sistema y servicios de ejemplo
+├── gitops-manifests/               # cómo queda el repo GitOps después de crear un servicio
+├── argocd/backstage-app.yaml       # Argo CD despliega el propio Backstage
+├── terraform/                      # bootstrap OIDC + módulo por servicio
+├── kind/                           # cluster local opcional
+└── docs/troubleshooting.md
+```
 
----
+## Quickstart local
 
-## ⚡ Quickstart — Levantar localmente en 5 minutos
+Requisitos: Docker y un token de GitHub (fine-grained, con permisos de
+Administration, Contents y Pull requests sobre tu organización).
 
-### Pre-requisitos
-- Docker y Docker Compose instalados
-- Token de GitHub con permisos \`repo\` y \`workflow\`
-
-### Pasos
-
-\`\`\`bash
-# 1. Clonar el repo
+```bash
 git clone https://github.com/WeirdSplash/first-idp-kubernetes
-cd first-idp-kubernetes
+cd first-idp-kubernetes/backstage
+cp .env.example .env            # pon tu GITHUB_TOKEN
+docker compose up --build       # el primer build tarda 10-15 minutos
+```
 
-# 2. Configurar variables de entorno
-cp backstage/.env.example backstage/.env
-# Editar .env y agregar tu GITHUB_TOKEN
+Abre http://localhost:7007 y entra como invitado. Verás el catálogo de ejemplo y,
+en **Create**, el template *Nuevo microservicio FastAPI*.
 
-# 3. Levantar Backstage + PostgreSQL
-cd backstage
-docker-compose up -d
+Para que el template cree repos de verdad, cambia `mi-org`, `awsAccountId` y
+`awsRegion` en `backstage/templates/nuevo-microservicio/template.yaml`.
 
-# 4. Abrir el portal
-open http://localhost:3000
-\`\`\`
+## Para el flujo completo en AWS
 
-✅ Verás el catálogo con los servicios de ejemplo y el template para crear nuevos microservicios.
+1. `terraform/bootstrap`: proveedor OIDC de GitHub y rol para subir a ECR.
+2. `terraform/services`: ECR, secreto y rol IRSA de cada servicio.
+3. Un repo `gitops-manifests` en tu organización con `argocd/root.yaml` aplicado una vez.
+4. Una GitHub App con escritura en `gitops-manifests`.
+5. En tu organización de GitHub: variables `AWS_ECR_PUSH_ROLE_ARN` y `GITOPS_APP_ID`,
+   y el secret `GITOPS_APP_PRIVATE_KEY`.
 
----
+Detalle en [terraform/README.md](terraform/README.md),
+[gitops-manifests/README.md](gitops-manifests/README.md) y
+[backstage/README.md](backstage/README.md).
 
-## 🔄 Flujo completo (el golden path en acción)
+## Decisiones que vale la pena mirar
 
-\`\`\`
-Desarrollador entra a Backstage
-        │
-        ▼
-Elige template "nuevo-microservicio"
-Llena formulario: nombre, equipo, ambiente
-        │
-        ▼
-Backstage llama a GitHub Actions
-        ├── ✅ Crea repositorio
-        ├── ✅ Configura pipeline CI/CD
-        └── ✅ Registra servicio en el catálogo
-        │
-        ▼
-Dev hace su primer push
-        │
-        ▼
-GitHub Actions
-        ├── Tests automáticos
-        ├── Build imagen Docker
-        ├── Push a Amazon ECR
-        └── Actualiza manifiestos en repo GitOps
-        │
-        ▼
-Argo CD detecta el cambio
-        │
-        ▼
-Deploy automático a EKS 🎉
+- **`{% raw %}` en el workflow del skeleton.** Backstage y GitHub Actions usan la misma
+  sintaxis `${{ }}`. Sin el bloque raw, el Scaffolder rompe el workflow.
+- **PR al repo GitOps, no push directo.** Backstage no escribe en la rama que Argo CD vigila.
+- **GitHub App en vez de `GITHUB_TOKEN`.** El token por defecto no puede escribir en otro repo.
+- **Staging se sincroniza solo, production no.** En production, Argo CD muestra el cambio
+  y alguien aprueba el sync.
+- **Un rol IRSA por servicio y ambiente**, que solo puede leer su propio secreto.
 
-Tiempo total: menos de 5 minutos
-Sin tickets. Sin esperar al equipo de plataforma.
-\`\`\`
-
----
-
-## 🔑 Conceptos clave
-
-### Golden Path
-El camino pavimentado que el equipo de plataforma construyó para que los desarrolladores lleguen a producción de forma segura y eficiente. No es el único camino — pueden salirse si quieren — pero es el recomendado, documentado y que funciona.
-
-### IRSA (IAM Roles for Service Accounts)
-Permite que los pods en EKS asuman roles de IAM sin credenciales hardcodeadas. Cada servicio tiene exactamente los permisos que necesita — ni más, ni menos.
-
-\`\`\`yaml
-annotations:
-  eks.amazonaws.com/role-arn: arn:aws:iam::<cuenta>:role/mi-servicio-role
-\`\`\`
-
-### GitOps con Argo CD
-Todo lo que va a producción pasa por Git. Si no está en Git, no existe en producción. Argo CD sincroniza el estado del cluster automáticamente con cada push.
-
----
-
-## 📊 DORA Metrics — antes vs después del IDP
+## DORA metrics: cómo saber si funciona
 
 | Métrica | Sin IDP | Con IDP |
 |---|---|---|
-| Deployment Frequency | 1x / semana | Varias veces al día |
-| Lead Time for Changes | Días | Horas |
-| Change Failure Rate | Alto | Bajo (guardrails en golden path) |
-| Time to Restore | Horas | Minutos (rollback = un push) |
+| Deployment frequency | Una vez por semana | Varias veces al día |
+| Lead time for changes | Días | Horas |
+| Change failure rate | Alto | Más bajo: las guardrails viven en el golden path |
+| Time to restore | Horas | Minutos: un rollback es un commit |
 
----
+Son el objetivo, no una medición de este repo.
 
-## ✅ ¿Estás lista/listo para empezar?
+## Recursos
 
-- [ ] ¿Tienes un equipo de plataforma — aunque sea de dos personas?
-- [ ] ¿Tienes EKS corriendo (o Kind para local)?
-- [ ] ¿Usas GitHub o GitLab?
-- [ ] ¿Tienes al menos un pain point claro que el IDP podría resolver?
+- [Documentación de Backstage](https://backstage.io/docs)
+- [Software Templates de Backstage](https://backstage.io/docs/features/software-templates/)
+- [AWS Containers Blog](https://aws.amazon.com/blogs/containers/)
+- [Argo CD: patrón app-of-apps](https://argo-cd.readthedocs.io/en/stable/operator-manual/cluster-bootstrapping/)
+- [DORA metrics](https://dora.dev/guides/dora-metrics-four-keys/)
+- [Humanitec: whitepapers y benchmarks](https://humanitec.com/whitepapers)
 
-Si marcaste tres de cuatro: **empieza la semana que viene**. Instala Backstage, crea un solo template, mídelo, itera.
+## Autora
 
-> No busques la perfección. Busca el primer *"wow"* de un desarrollador.
+**Joice Chávez** · AWS Community Builder
 
----
-
-## 📚 Recursos
-
-- [Documentación oficial de Backstage](https://backstage.io/docs)
-- [AWS Blog — Backstage en EKS](https://aws.amazon.com/blogs/containers/)
-- [Argo CD Getting Started](https://argo-cd.readthedocs.io/en/stable/getting_started/)
-- [CNCF Platform Engineering Slack](https://cloud-native.slack.com/archives/C020RHD43BP)
-- [DORA Metrics](https://dora.dev/guides/dora-metrics-four-keys/)
-- [Humanitec State of Platform Engineering](https://humanitec.com/whitepapers/state-of-platform-engineering-report-volume-2)
-
----
-
-## 👩‍💻 Autora
-
-**Joice Chávez** · Senior DevOps Engineer @ NTT Data · AWS Community Builder
-
-[![LinkedIn](https://img.shields.io/badge/LinkedIn-joicechavez-blue)](https://www.linkedin.com/in/joicechavez/)
+[![LinkedIn](https://img.shields.io/badge/LinkedIn-jkcv-blue)](https://www.linkedin.com/in/jkcv/)
 [![GitHub](https://img.shields.io/badge/GitHub-WeirdSplash-black)](https://github.com/WeirdSplash)
 
-Si esta charla o repo te ayudó, considera dar ⭐ al repo y compartirlo con tu equipo 🖤
-
----
-
-*Demo creado para AWS Community Day Perú 2026*
+Si este repo te sirvió, dale una ⭐ y compártelo con tu equipo.

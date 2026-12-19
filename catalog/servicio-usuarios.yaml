@@ -2,13 +2,13 @@ apiVersion: backstage.io/v1alpha1
 kind: Component
 metadata:
   name: servicio-usuarios
-  description: Microservicio de gestión de usuarios y autenticación
+  description: Microservicio de gestión de usuarios y autenticación (ejemplo)
   annotations:
-    github.com/project-slug: WeirdSplash/servicio-usuarios
-    backstage.io/techdocs-ref: dir:.
+    github.com/project-slug: mi-org/servicio-usuarios
+    argocd/app-name: servicio-usuarios-production
   tags: [fastapi, python, usuarios, kubernetes]
 spec:
   type: service
   lifecycle: production
-  owner: equipo-plataforma
+  owner: group:equipo-usuarios
   system: plataforma-core

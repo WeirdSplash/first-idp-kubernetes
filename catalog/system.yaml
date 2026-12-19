@@ -1,0 +1,7 @@
+apiVersion: backstage.io/v1alpha1
+kind: System
+metadata:
+  name: plataforma-core
+  description: Servicios de negocio que corren sobre la plataforma interna
+spec:
+  owner: group:equipo-plataforma

@@ -1,0 +1,28 @@
+# Equipos de ejemplo. El campo "Equipo dueño" del template (OwnerPicker)
+# lista estos grupos; sin ellos, el desplegable sale vacío.
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: equipo-plataforma
+  description: Construye y opera la plataforma interna
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: equipo-pagos
+  description: Dueño de los servicios de pagos
+spec:
+  type: team
+  children: []
+---
+apiVersion: backstage.io/v1alpha1
+kind: Group
+metadata:
+  name: equipo-usuarios
+  description: Dueño de los servicios de identidad y usuarios
+spec:
+  type: team
+  children: []

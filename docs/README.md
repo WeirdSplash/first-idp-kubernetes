@@ -1,5 +1,4 @@
-# Documentation
+# Documentación
 
-- `architecture.md` — Detailed architecture explanation
-- `troubleshooting.md` — Common issues and fixes
-- `images/` — Diagrams and screenshots
+- [troubleshooting.md](troubleshooting.md): problemas comunes y cómo resolverlos.
+- `images/`: capturas y diagramas.

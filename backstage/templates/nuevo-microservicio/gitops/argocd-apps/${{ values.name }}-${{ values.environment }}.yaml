@@ -1,0 +1,27 @@
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: ${{ values.name }}-${{ values.environment }}
+  namespace: argocd
+  labels:
+    backstage.io/owner: ${{ values.owner | replace(":", "_") | replace("/", "_") }}
+spec:
+  project: default
+  source:
+    repoURL: https://github.com/${{ values.org }}/gitops-manifests
+    targetRevision: main
+    path: apps/${{ values.name }}/${{ values.environment }}
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: ${{ values.name }}-${{ values.environment }}
+  syncPolicy:
+{%- if values.environment == "staging" %}
+    # staging: se sincroniza solo con cada commit
+    automated:
+      prune: true
+      selfHeal: true
+{%- else %}
+    # production: Argo CD muestra el cambio, pero alguien aprueba el sync
+{%- endif %}
+    syncOptions:
+      - CreateNamespace=true

@@ -1,14 +1,16 @@
+# Se monta como app-config.production.yaml y se combina con la
+# configuración por defecto que trae la app generada.
+
 app:
-  title: Internal Developer Portal — Demo
-  baseUrl: http://localhost:3000
+  title: Internal Developer Portal
+  baseUrl: http://localhost:7007
 
 organization:
   name: Mi Empresa
 
 backend:
   baseUrl: http://localhost:7007
-  listen:
-    port: 7007
+  listen: ':7007'
   database:
     client: pg
     connection:
@@ -17,30 +19,33 @@ backend:
       user: ${POSTGRES_USER}
       password: ${POSTGRES_PASSWORD}
 
-catalog:
-  rules:
-    - allow: [Component, System, API, Resource, Location, Template]
-  locations:
-    - type: file
-      target: ../catalog/all-components.yaml
-    # En producción apuntar a tu GitHub org:
-    # - type: github-discovery
-    #   target: https://github.com/tu-org
-
 integrations:
   github:
     - host: github.com
       token: ${GITHUB_TOKEN}
 
+# Solo para la demo: entrar como invitado sin configurar un proveedor de identidad.
+# En un entorno real usa GitHub, Okta, Entra ID, etc.
+auth:
+  providers:
+    guest:
+      dangerouslyAllowOutsideDevelopment: true
+
+catalog:
+  rules:
+    - allow: [Component, System, API, Resource, Location, Template, Group, User]
+  locations:
+    - type: file
+      target: /app/idp/catalog/all-components.yaml
+    # En producción, descubre los catalog-info.yaml de tu organización:
+    # - type: github-discovery
+    #   target: https://github.com/mi-org
+
 scaffolder:
   defaultAuthor:
     name: Platform Team
     email: platform@miempresa.com
-  defaultCommitMessage: "feat: scaffold from Backstage IDP"
-
-auth:
-  environment: development
-  providers: {}
+  defaultCommitMessage: 'feat: scaffold desde Backstage'
 
 techdocs:
   builder: local

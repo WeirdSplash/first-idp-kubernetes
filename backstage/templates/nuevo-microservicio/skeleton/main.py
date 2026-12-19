@@ -1,17 +1,18 @@
 from fastapi import FastAPI
-from fastapi.responses import JSONResponse
 
 app = FastAPI(
-    title="${{ values.nombre }}",
-    description="${{ values.descripcion }}",
+    title="${{ values.name }}",
+    description="${{ values.description }}",
     version="0.1.0",
 )
 
+
 @app.get("/health")
-async def health_check():
-    """Health check para Kubernetes liveness/readiness probe."""
-    return JSONResponse(content={"status": "ok", "service": "${{ values.nombre }}"})
+def health() -> dict:
+    """Usado por las probes de liveness y readiness en Kubernetes."""
+    return {"status": "ok", "service": "${{ values.name }}"}
+
 
 @app.get("/")
-async def root():
-    return {"message": "Hola desde ${{ values.nombre }} 🚀"}
+def root() -> dict:
+    return {"message": "Hola desde ${{ values.name }}"}
